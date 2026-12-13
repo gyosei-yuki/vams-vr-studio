@@ -1,0 +1,1395 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>VR AI MUSIC STATION (VAMS)</title>
+    <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.5.4/dist/aframe-extras.min.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://unpkg.com/networked-aframe@^0.14.0/dist/networked-aframe.min.js"></script>
+
+    <script>
+      // ----------------------------------------------------------
+      // 1. RPG風ワープ陣（炎パーティクル＋移動＋再発動防止ロック）
+      // ----------------------------------------------------------
+      let warpLocked = false; // 連続ワープ防止フラグ
+
+      AFRAME.registerComponent("warp-portal", {
+        schema: {
+          target: { type: "vec3", default: { x: 0, y: 0, z: 0 } },
+          color: { type: "color", default: "#FF5500" },
+          radius: { type: "number", default: 1.4 },
+        },
+
+        init: function () {
+          this.rig = document.querySelector("#rig");
+          this.particles = [];
+          this.audioCtx = null;
+
+          // 外周の魔法陣リング（回転）
+          const outerRing = document.createElement("a-ring");
+          outerRing.setAttribute("radius-inner", this.data.radius - 0.15);
+          outerRing.setAttribute("radius-outer", this.data.radius);
+          outerRing.setAttribute("rotation", "-90 0 0");
+          outerRing.setAttribute("position", "0 0.02 0");
+          outerRing.setAttribute("material", {
+            color: this.data.color,
+            emissive: this.data.color,
+            emissiveIntensity: 1.5,
+            shader: "flat",
+          });
+          outerRing.setAttribute("animation", {
+            property: "rotation",
+            from: "-90 0 0",
+            to: "-90 360 0",
+            dur: 6000,
+            loop: true,
+            easing: "linear",
+          });
+          this.el.appendChild(outerRing);
+
+          // 内側の魔法陣リング（逆回転）
+          const innerRing = document.createElement("a-ring");
+          innerRing.setAttribute("radius-inner", this.data.radius * 0.55);
+          innerRing.setAttribute("radius-outer", this.data.radius * 0.65);
+          innerRing.setAttribute("rotation", "-90 0 0");
+          innerRing.setAttribute("position", "0 0.03 0");
+          innerRing.setAttribute("material", {
+            color: "#FFDD44",
+            emissive: "#FFAA00",
+            emissiveIntensity: 1.5,
+            shader: "flat",
+          });
+          innerRing.setAttribute("animation", {
+            property: "rotation",
+            from: "-90 360 0",
+            to: "-90 0 0",
+            dur: 4000,
+            loop: true,
+            easing: "linear",
+          });
+          this.el.appendChild(innerRing);
+
+          // 立ち昇る炎パーティクルを生成（18粒）
+          for (let i = 0; i < 18; i++) {
+            const p = document.createElement("a-octahedron");
+            const size = 0.06 + Math.random() * 0.08;
+            p.setAttribute("radius", size);
+            p.setAttribute("material", {
+              color: i % 2 === 0 ? this.data.color : "#FFCC00",
+              emissive: this.data.color,
+              emissiveIntensity: 1.5,
+              transparent: true,
+              opacity: 0.85,
+              shader: "flat",
+            });
+            this.el.appendChild(p);
+
+            this.particles.push({
+              el: p,
+              angle: Math.random() * Math.PI * 2,
+              dist: (0.4 + Math.random() * 0.55) * this.data.radius,
+              y: Math.random() * 2.2,
+              speed: 0.015 + Math.random() * 0.02,
+              spin: (Math.random() - 0.5) * 0.05,
+            });
+          }
+        },
+
+        playWarpSound: function () {
+          try {
+            if (!this.audioCtx) {
+              this.audioCtx = new (
+                window.AudioContext || window.webkitAudioContext
+              )();
+            }
+            if (this.audioCtx.state === "suspended") this.audioCtx.resume();
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(this.audioCtx.destination);
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(220, this.audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(
+              880,
+              this.audioCtx.currentTime + 0.35,
+            );
+            gain.gain.setValueAtTime(0.12, this.audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(
+              0.001,
+              this.audioCtx.currentTime + 0.35,
+            );
+            osc.start();
+            osc.stop(this.audioCtx.currentTime + 0.35);
+          } catch (e) {}
+        },
+
+        tick: function () {
+          // 1. 炎パーティクルの上昇アニメーション
+          for (const p of this.particles) {
+            p.y += p.speed;
+            p.angle += p.spin;
+            if (p.y > 2.4) {
+              p.y = 0;
+              p.angle = Math.random() * Math.PI * 2;
+            }
+            const x = Math.cos(p.angle) * p.dist;
+            const z = Math.sin(p.angle) * p.dist;
+            const scale = 1 - p.y / 2.6;
+            p.el.object3D.position.set(x, p.y, z);
+            p.el.object3D.scale.set(scale, scale * 1.4, scale);
+          }
+
+          // 2. プレイヤーとの距離判定
+          if (!this.rig) return;
+          const portalPos = new THREE.Vector3();
+          this.el.object3D.getWorldPosition(portalPos);
+          const playerPos = this.rig.object3D.position;
+
+          const dx = playerPos.x - portalPos.x;
+          const dz = playerPos.z - portalPos.z;
+          const dy = Math.abs(playerPos.y - portalPos.y);
+          const distXZ = Math.sqrt(dx * dx + dz * dz);
+
+          // 陣の中心（半径の75%以内・同じ階層）に乗ったらワープ
+          if (distXZ < this.data.radius * 0.75 && dy < 1.0) {
+            if (!warpLocked) {
+              warpLocked = true;
+              this.playWarpSound();
+              playerPos.set(
+                this.data.target.x,
+                this.data.target.y,
+                this.data.target.z,
+              );
+              // 1.2秒後にロック解除（または陣から離れたら即解除）
+              setTimeout(() => {
+                warpLocked = false;
+              }, 1200);
+            }
+          }
+        },
+      });
+
+      // ----------------------------------------------------------
+      // 2. 落下＆壁抜け防止（1階・2階の移動範囲制限）
+      // ----------------------------------------------------------
+      AFRAME.registerComponent("arena-bounds", {
+        tick: function () {
+          const p = this.el.object3D.position;
+          // 外壁の内側に制限
+          if (p.x < -13) p.x = -13;
+          if (p.x > 13) p.x = 13;
+          if (p.z < -11) p.z = -11;
+          if (p.z > 13) p.z = 13;
+
+          // 2階にいるときは吹き抜け（中央の穴）へ落ちないように制限
+          if (p.y > 2.0) {
+            const inBalconyLeft = p.x <= -8.5;
+            const inBalconyRight = p.x >= 8.5;
+            const inBalconyBack = p.z >= 8.5;
+            if (!inBalconyLeft && !inBalconyRight && !inBalconyBack) {
+              // 最も近い2階床の縁へ押し戻す
+              const dLeft = Math.abs(p.x - -8.5);
+              const dRight = Math.abs(p.x - 8.5);
+              const dBack = Math.abs(p.z - 8.5);
+              const min = Math.min(dLeft, dRight, dBack);
+              if (min === dLeft) p.x = -8.5;
+              else if (min === dRight) p.x = 8.5;
+              else p.z = 8.5;
+            }
+          }
+        },
+      });
+
+      // ----------------------------------------------------------
+      // 3. 日台バイリンガルUI・二段翻訳チャット・スクリーン同期・3Dエモート
+      // ----------------------------------------------------------
+      // ▼ 翻訳APIのURL（GASウェブアプリURLを貼ると二段翻訳が有効化／後から差し替え可能）
+      const TRANSLATE_API_URL =
+        "https://script.google.com/macros/s/AKfycbx_QvNGppQJb-Lg-9v8dQUPNc6l_wWdyaq48_kBpgZsXY1q0676vmBI6N_D9yiYSoNK/exec";
+
+      const I18N = {
+        ja: {
+          chatTitle: "全体チャット",
+          translateLabel: "翻訳を表示",
+          placeholder: "メッセージを入力...",
+          sendBtn: "送信",
+          hideChat: "💬 隠す",
+          showChat: "💬 チャット",
+          joinedSelf: (n) => `🎧 ${n} さんが入室しました`,
+          joinedPeer: (n) => `✨ ${n} さんが入室しました`,
+        },
+        zh: {
+          chatTitle: "公開聊天室",
+          translateLabel: "顯示翻譯",
+          placeholder: "輸入訊息...",
+          sendBtn: "傳送",
+          hideChat: "💬 隱藏",
+          showChat: "💬 聊天室",
+          joinedSelf: (n) => `🎧 ${n} 進入了空間`,
+          joinedPeer: (n) => `✨ ${n} 進入了空間`,
+        },
+      };
+
+      // ブラウザ言語から初期設定を自動判定（zh系なら繁體中文、それ以外は日本語）
+      let currentLang =
+        navigator.language && navigator.language.toLowerCase().startsWith("zh")
+          ? "zh"
+          : "ja";
+      let myNickname = "Guest";
+      const peerNicknames = {};
+
+      // UI言語の切り替え反映
+      window.setLanguage = function (lang) {
+        currentLang = lang;
+        const t = I18N[lang];
+
+        document.getElementById("chat-header-title").textContent = t.chatTitle;
+        document.getElementById("translate-label").textContent =
+          t.translateLabel;
+        document.getElementById("chat-input").placeholder = t.placeholder;
+        document.getElementById("chat-submit-btn").textContent = t.sendBtn;
+
+        const box = document.getElementById("live-chat-box");
+        document.getElementById("chat-toggle-btn").textContent =
+          box.style.display === "none" ? t.showChat : t.hideChat;
+
+        // 入室モーダル側の言語ボタン見た目更新
+        const btnJa = document.getElementById("lang-btn-ja");
+        const btnZh = document.getElementById("lang-btn-zh");
+        if (btnJa && btnZh) {
+          btnJa.style.background = lang === "ja" ? "#00ffcc" : "transparent";
+          btnJa.style.color = lang === "ja" ? "#0b0d17" : "#00ffcc";
+          btnZh.style.background = lang === "zh" ? "#00ffcc" : "transparent";
+          btnZh.style.color = lang === "zh" ? "#0b0d17" : "#00ffcc";
+        }
+      };
+
+      window.toggleLanguage = function () {
+        setLanguage(currentLang === "ja" ? "zh" : "ja");
+      };
+
+      // 差し替え可能な翻訳プロバイダ関数
+      async function translateText(text, targetLangCode) {
+        if (!TRANSLATE_API_URL || !text) return null;
+        try {
+          const url = `${TRANSLATE_API_URL}?text=${encodeURIComponent(text)}&target=${encodeURIComponent(targetLangCode)}`;
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          const data = await res.json();
+          return data.translated && data.translated !== text
+            ? data.translated
+            : null;
+        } catch (e) {
+          return null; // エラー時は静かにスキップし原文のみ表示
+        }
+      }
+
+      // 通信ID（owner）から相手のアバター要素を探す
+      function findAvatarByOwner(ownerId) {
+        const els = document.querySelectorAll("[networked]");
+        for (const el of els) {
+          const comp = el.components && el.components.networked;
+          if (comp && comp.data && comp.data.owner === ownerId) {
+            return el;
+          }
+        }
+        return null;
+      }
+
+      // アバターの頭上に日本語・繁體字対応のあだ名プレートを描画
+      function setAvatarNameTag(avatarEl, name) {
+        const tag = avatarEl.querySelector(".name-tag");
+        if (!tag) return;
+
+        const draw = () => {
+          const mesh = tag.getObject3D("mesh");
+          if (!mesh || !mesh.material) return;
+
+          const canvas = document.createElement("canvas");
+          canvas.width = 512;
+          canvas.height = 112;
+          const ctx = canvas.getContext("2d");
+
+          ctx.fillStyle = "rgba(11, 13, 23, 0.85)";
+          ctx.beginPath();
+          ctx.roundRect(16, 12, 480, 88, 44);
+          ctx.fill();
+          ctx.strokeStyle = "#00ffcc";
+          ctx.lineWidth = 5;
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 42px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(name, 256, 58);
+
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          mesh.material.map = tex;
+          mesh.material.transparent = true;
+          mesh.material.needsUpdate = true;
+        };
+
+        if (tag.hasLoaded) {
+          draw();
+        } else {
+          tag.addEventListener("loaded", draw, { once: true });
+        }
+      }
+
+      // チャット欄に1行追加（原文 ＋ 必要に応じてその下に翻訳行を自動追記）
+      async function appendChatMessage(
+        senderName,
+        text,
+        isSystem = false,
+        senderLang = null,
+      ) {
+        const box = document.getElementById("chat-messages");
+        if (!box) return;
+        const row = document.createElement("div");
+
+        if (isSystem) {
+          row.style.color = "#00ffcc";
+          row.style.fontSize = "12px";
+          row.textContent = text;
+          box.appendChild(row);
+          box.scrollTop = box.scrollHeight;
+          return;
+        }
+
+        const nameSpan = document.createElement("span");
+        nameSpan.style.color = "#66ddff";
+        nameSpan.style.fontWeight = "bold";
+        nameSpan.style.marginRight = "6px";
+        nameSpan.textContent = senderName;
+
+        const textSpan = document.createElement("span");
+        textSpan.textContent = text;
+
+        row.appendChild(nameSpan);
+        row.appendChild(textSpan);
+        box.appendChild(row);
+        box.scrollTop = box.scrollHeight;
+
+        // 「翻訳を表示」がONなら、自分のUI言語（または相手の言語）へ翻訳して下に追記
+        const showTrans =
+          document.getElementById("auto-translate-chk")?.checked;
+        if (showTrans && TRANSLATE_API_URL) {
+          // 自分が書いた発言は相手言語へ、相手の発言は自分のUI言語へ翻訳
+          const targetCode =
+            senderLang === null
+              ? currentLang === "ja"
+                ? "zh-TW"
+                : "ja"
+              : currentLang === "ja"
+                ? "ja"
+                : "zh-TW";
+
+          const translated = await translateText(text, targetCode);
+          if (translated) {
+            const transDiv = document.createElement("div");
+            transDiv.style.color = "#99eedd";
+            transDiv.style.fontSize = "12px";
+            transDiv.style.paddingLeft = "8px";
+            transDiv.style.borderLeft = "2px solid rgba(0, 255, 204, 0.45)";
+            transDiv.style.marginTop = "2px";
+            transDiv.textContent = translated;
+            row.appendChild(transDiv);
+            box.scrollTop = box.scrollHeight;
+          }
+        }
+      }
+
+      // チャット欄の開閉
+      window.toggleChat = function () {
+        const box = document.getElementById("live-chat-box");
+        const btn = document.getElementById("chat-toggle-btn");
+        const t = I18N[currentLang];
+        if (box.style.display === "none") {
+          box.style.display = "flex";
+          btn.textContent = t.hideChat;
+        } else {
+          box.style.display = "none";
+          btn.textContent = t.showChat;
+        }
+      };
+
+      // 3D絵文字エモート生成（A-Frameの白紙リセットを回避するSprite方式）
+      function spawnFloatingEmoji(parentEl, emoji, startY = 2.4) {
+        if (!parentEl || !parentEl.object3D) return;
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext("2d");
+        ctx.font = "96px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(emoji, 64, 70);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          opacity: 1,
+        });
+
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(1.0, 1.0, 1);
+        sprite.position.set(0, startY, 0);
+        parentEl.object3D.add(sprite);
+
+        const startTime = performance.now();
+        const duration = 1800;
+
+        function animate(now) {
+          const t = Math.min((now - startTime) / duration, 1);
+          sprite.position.y = startY + 1.4 * (1 - Math.pow(1 - t, 2));
+          mat.opacity = 1 - Math.pow(t, 2);
+
+          if (t < 1) {
+            requestAnimationFrame(animate);
+          } else {
+            parentEl.object3D.remove(sprite);
+            mat.dispose();
+            tex.dispose();
+          }
+        }
+        requestAnimationFrame(animate);
+      }
+
+      // 画面右端リアクション表示
+      function spawnScreenReaction(senderName, emoji) {
+        const pop = document.createElement("div");
+        pop.textContent = `${emoji} ${senderName}`;
+        Object.assign(pop.style, {
+          position: "fixed",
+          right: "24px",
+          bottom: "80px",
+          zIndex: "10002",
+          background: "rgba(11, 13, 23, 0.85)",
+          border: "1px solid #00ffcc",
+          color: "#fff",
+          padding: "6px 12px",
+          borderRadius: "20px",
+          fontSize: "14px",
+          fontFamily: "sans-serif",
+          pointerEvents: "none",
+          transition: "transform 1.8s ease-out, opacity 1.8s ease-in",
+          transform: "translateY(0px)",
+          opacity: "1",
+        });
+        document.body.appendChild(pop);
+        requestAnimationFrame(() => {
+          pop.style.transform = "translateY(-140px)";
+          pop.style.opacity = "0";
+        });
+        setTimeout(() => pop.remove(), 1850);
+      }
+
+      // エモート送信
+      window.sendEmote = function (emoji) {
+        const head = document.querySelector("#head");
+        if (head) {
+          const preview = document.createElement("a-entity");
+          preview.setAttribute("position", "0 -0.2 -1.8");
+          head.appendChild(preview);
+          spawnFloatingEmoji(preview, emoji, 0);
+          setTimeout(() => preview.remove(), 1850);
+        }
+        if (window.NAF && NAF.connection.isConnected()) {
+          NAF.connection.broadcastData("emote", { emoji });
+        }
+      };
+
+      window.addEventListener("DOMContentLoaded", () => {
+        setLanguage(currentLang); // 初期言語を反映
+
+        const rig = document.querySelector("#rig");
+        const screen = document.querySelector("#main-screen");
+        const video = document.querySelector("#broadcast-video");
+        const statusText = document.querySelector("#screen-status-text");
+
+        const offsetX = (Math.random() - 0.5) * 6;
+        rig.setAttribute("position", `${offsetX} 0 8`);
+
+        const joinOverlay = document.getElementById("join-overlay");
+        const nickInput = document.getElementById("nickname-input");
+        const joinBtn = document.getElementById("join-btn");
+
+        const enterStudio = () => {
+          const val = nickInput.value.trim();
+          myNickname = val || "Guest" + Math.floor(100 + Math.random() * 900);
+          joinOverlay.style.display = "none";
+          appendChatMessage("", I18N[currentLang].joinedSelf(myNickname), true);
+
+          if (window.NAF && NAF.connection.isConnected()) {
+            NAF.connection.broadcastData("profile", { name: myNickname });
+          }
+        };
+
+        joinBtn.addEventListener("click", enterStudio);
+        nickInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") enterStudio();
+        });
+
+        const chatForm = document.getElementById("chat-form");
+        const chatInput = document.getElementById("chat-input");
+
+        chatInput.addEventListener("focus", () => {
+          rig.setAttribute("movement-controls", "enabled: false");
+        });
+        chatInput.addEventListener("blur", () => {
+          rig.setAttribute("movement-controls", "enabled: true");
+        });
+
+        chatForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const msg = chatInput.value.trim();
+          if (!msg) return;
+          chatInput.value = "";
+          appendChatMessage(myNickname, msg, false, null);
+          if (window.NAF && NAF.connection.isConnected()) {
+            NAF.connection.broadcastData("chat", {
+              name: myNickname,
+              text: msg,
+              lang: currentLang,
+            });
+          }
+        });
+
+        window.addEventListener("keydown", (e) => {
+          if (document.activeElement.tagName === "INPUT") return;
+          if (e.key === "1") sendEmote("👏");
+          if (e.key === "2") sendEmote("🎸");
+          if (e.key === "3") sendEmote("❤️");
+          if (e.key === "4") sendEmote("😂");
+        });
+
+        const applyVideoState = (isPlaying, time) => {
+          if (!video.getAttribute("src")) return;
+          if (
+            typeof time === "number" &&
+            Math.abs(video.currentTime - time) > 0.8
+          ) {
+            video.currentTime = time;
+          }
+          if (isPlaying) {
+            video.muted = false;
+            video
+              .play()
+              .then(() => statusText.setAttribute("visible", false))
+              .catch(() => {
+                video.muted = true;
+                video.play();
+                statusText.setAttribute(
+                  "value",
+                  "MUTED (CLICK SCREEN FOR SOUND)",
+                );
+                statusText.setAttribute("visible", true);
+              });
+          } else {
+            video.pause();
+            statusText.setAttribute("value", "PAUSED (CLICK TO RESUME)");
+            statusText.setAttribute("visible", true);
+          }
+        };
+
+        const setupDataChannels = () => {
+          NAF.connection.subscribeToDataChannel(
+            "profile",
+            (senderId, dataType, data) => {
+              const isFirstTime = !peerNicknames[senderId];
+              peerNicknames[senderId] = data.name;
+
+              const remoteAvatar = findAvatarByOwner(senderId);
+              if (remoteAvatar) {
+                setAvatarNameTag(remoteAvatar, data.name);
+              }
+              if (isFirstTime) {
+                appendChatMessage(
+                  "",
+                  I18N[currentLang].joinedPeer(data.name),
+                  true,
+                );
+                NAF.connection.sendData(senderId, "profile-reply", {
+                  name: myNickname,
+                });
+              }
+            },
+          );
+
+          NAF.connection.subscribeToDataChannel(
+            "profile-reply",
+            (senderId, dataType, data) => {
+              peerNicknames[senderId] = data.name;
+              const remoteAvatar = findAvatarByOwner(senderId);
+              if (remoteAvatar) {
+                setAvatarNameTag(remoteAvatar, data.name);
+              }
+            },
+          );
+
+          NAF.connection.subscribeToDataChannel(
+            "chat",
+            (senderId, dataType, data) => {
+              appendChatMessage(data.name, data.text, false, data.lang || "zh");
+            },
+          );
+
+          NAF.connection.subscribeToDataChannel(
+            "screen-sync",
+            (senderId, dataType, data) => {
+              applyVideoState(data.isPlaying, data.currentTime);
+            },
+          );
+
+          NAF.connection.subscribeToDataChannel(
+            "emote",
+            (senderId, dataType, data) => {
+              const remoteAvatar = findAvatarByOwner(senderId);
+              if (remoteAvatar) {
+                spawnFloatingEmoji(remoteAvatar, data.emoji, 2.4);
+              }
+              const senderName = peerNicknames[senderId] || "Guest";
+              spawnScreenReaction(senderName, data.emoji);
+            },
+          );
+        };
+
+        document.body.addEventListener("entityCreated", (e) => {
+          const el = e.detail.el;
+          const netComp = el.components && el.components.networked;
+          if (netComp && netComp.data && netComp.data.owner) {
+            const ownerId = netComp.data.owner;
+            if (peerNicknames[ownerId]) {
+              setAvatarNameTag(el, peerNicknames[ownerId]);
+            }
+          }
+        });
+
+        if (window.NAF && NAF.connection && NAF.connection.isConnected()) {
+          setupDataChannels();
+        } else {
+          document.body.addEventListener("connected", () => {
+            setupDataChannels();
+            if (joinOverlay.style.display === "none") {
+              NAF.connection.broadcastData("profile", { name: myNickname });
+            }
+          });
+        }
+
+        screen.addEventListener("click", () => {
+          if (!video.getAttribute("src")) {
+            statusText.setAttribute(
+              "value",
+              "NO VIDEO FILE (./assets/test.mp4)",
+            );
+            return;
+          }
+          if (!video.paused && video.muted) {
+            video.muted = false;
+            statusText.setAttribute("visible", false);
+            return;
+          }
+          const nextPlaying = video.paused;
+          applyVideoState(nextPlaying, video.currentTime);
+
+          if (window.NAF && NAF.connection.isConnected()) {
+            NAF.connection.broadcastData("screen-sync", {
+              isPlaying: nextPlaying,
+              currentTime: video.currentTime,
+            });
+          }
+        });
+      });
+    </script>
+  </head>
+
+  <body>
+    <!-- ▼ 1. 入室画面（日本語 ＋ 繁體中文 併記） -->
+    <div
+      id="join-overlay"
+      style="
+        position: fixed;
+        inset: 0;
+        z-index: 20000;
+        background: rgba(11, 13, 23, 0.94);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-family: sans-serif;
+      "
+    >
+      <div
+        style="
+          background: #181c2e;
+          border: 2px solid #00ffcc;
+          border-radius: 16px;
+          padding: 28px 32px;
+          text-align: center;
+          max-width: 360px;
+          width: 85%;
+          box-shadow: 0 0 25px rgba(0, 255, 204, 0.25);
+        "
+      >
+        <h2 style="margin: 0 0 6px; color: #00ffcc; font-size: 20px">
+          VR AI MUSIC STATION (VAMS)
+        </h2>
+        <p style="margin: 0 0 18px; font-size: 13px; color: #ccc">
+          ニックネームを入力してください<br />請輸入您的暱稱
+        </p>
+
+        <!-- 言語初期選択 -->
+        <div
+          style="
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            margin-bottom: 14px;
+          "
+        >
+          <button
+            type="button"
+            id="lang-btn-ja"
+            onclick="setLanguage('ja')"
+            style="
+              flex: 1;
+              padding: 7px;
+              border-radius: 6px;
+              border: 1px solid #00ffcc;
+              background: #00ffcc;
+              color: #0b0d17;
+              font-weight: bold;
+              font-size: 12px;
+              cursor: pointer;
+            "
+          >
+            日本語
+          </button>
+          <button
+            type="button"
+            id="lang-btn-zh"
+            onclick="setLanguage('zh')"
+            style="
+              flex: 1;
+              padding: 7px;
+              border-radius: 6px;
+              border: 1px solid #00ffcc;
+              background: transparent;
+              color: #00ffcc;
+              font-weight: bold;
+              font-size: 12px;
+              cursor: pointer;
+            "
+          >
+            繁體中文
+          </button>
+        </div>
+
+        <input
+          id="nickname-input"
+          type="text"
+          maxlength="16"
+          placeholder="ニックネーム / 暱稱"
+          style="
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid #00ccff;
+            background: #0b0d17;
+            color: #fff;
+            font-size: 15px;
+            margin-bottom: 16px;
+            outline: none;
+          "
+        />
+        <button
+          id="join-btn"
+          style="
+            width: 100%;
+            padding: 12px;
+            border-radius: 8px;
+            border: none;
+            background: #00ffcc;
+            color: #0b0d17;
+            font-weight: bold;
+            font-size: 15px;
+            cursor: pointer;
+          "
+        >
+          入室する / 進入空間 🎧
+        </button>
+      </div>
+    </div>
+
+    <!-- ▼ 2. 右上の言語切替 ＆ チャット開閉ボタン -->
+    <div
+      style="
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 10001;
+        display: flex;
+        gap: 8px;
+      "
+    >
+      <button
+        id="ui-lang-switch"
+        onclick="toggleLanguage()"
+        style="
+          padding: 6px 10px;
+          border-radius: 20px;
+          border: 1px solid #00ccff;
+          background: rgba(11, 13, 23, 0.85);
+          color: #00ccff;
+          font-size: 12px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        🌐 JP / 繁
+      </button>
+      <button
+        id="chat-toggle-btn"
+        onclick="toggleChat()"
+        style="
+          padding: 6px 12px;
+          border-radius: 20px;
+          border: 1px solid #00ffcc;
+          background: rgba(11, 13, 23, 0.85);
+          color: #00ffcc;
+          font-size: 12px;
+          cursor: pointer;
+        "
+      >
+        💬 隠す
+      </button>
+    </div>
+
+    <!-- ▼ 3. 右側のYouTube Live風チャットウィンドウ（原文＋翻訳二段対応） -->
+    <div
+      id="live-chat-box"
+      style="
+        position: fixed;
+        top: 52px;
+        right: 16px;
+        width: 290px;
+        max-width: 78vw;
+        height: 340px;
+        max-height: 58vh;
+        z-index: 10000;
+        background: rgba(11, 13, 23, 0.78);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(0, 255, 204, 0.4);
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        font-family: sans-serif;
+        color: #fff;
+        overflow: hidden;
+      "
+    >
+      <div
+        style="
+          padding: 8px 12px;
+          background: rgba(0, 255, 204, 0.12);
+          border-bottom: 1px solid rgba(0, 255, 204, 0.25);
+          font-size: 12px;
+          font-weight: bold;
+          color: #00ffcc;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        "
+      >
+        <span id="chat-header-title">全体チャット</span>
+        <label
+          style="
+            font-size: 11px;
+            font-weight: normal;
+            color: #ccc;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+          "
+        >
+          <input
+            id="auto-translate-chk"
+            type="checkbox"
+            checked
+            style="accent-color: #00ffcc"
+          />
+          <span id="translate-label">翻訳を表示</span>
+        </label>
+      </div>
+      <div
+        id="chat-messages"
+        style="
+          flex: 1;
+          padding: 10px;
+          overflow-y: auto;
+          font-size: 13px;
+          line-height: 1.45;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        "
+      ></div>
+      <form
+        id="chat-form"
+        style="
+          display: flex;
+          border-top: 1px solid rgba(255, 255, 255, 0.15);
+          background: rgba(0, 0, 0, 0.45);
+        "
+      >
+        <input
+          id="chat-input"
+          type="text"
+          maxlength="120"
+          placeholder="メッセージを入力..."
+          autocomplete="off"
+          style="
+            flex: 1;
+            padding: 9px 10px;
+            border: none;
+            background: transparent;
+            color: #fff;
+            font-size: 13px;
+            outline: none;
+          "
+        />
+        <button
+          id="chat-submit-btn"
+          type="submit"
+          style="
+            padding: 0 14px;
+            border: none;
+            background: transparent;
+            color: #00ffcc;
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+          "
+        >
+          送信
+        </button>
+      </form>
+    </div>
+
+    <!-- ▼ 4. 画面下・中央のエモートHUDボタン -->
+    <div
+      id="emote-hud"
+      style="
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 9999;
+        display: flex;
+        gap: 10px;
+      "
+    >
+      <button
+        onclick="sendEmote('👏')"
+        style="
+          font-size: 22px;
+          padding: 8px 14px;
+          border-radius: 50px;
+          border: 2px solid #00ffcc;
+          background: rgba(11, 13, 23, 0.85);
+          color: #fff;
+          cursor: pointer;
+        "
+      >
+        👏
+      </button>
+      <button
+        onclick="sendEmote('🎸')"
+        style="
+          font-size: 22px;
+          padding: 8px 14px;
+          border-radius: 50px;
+          border: 2px solid #00ffcc;
+          background: rgba(11, 13, 23, 0.85);
+          color: #fff;
+          cursor: pointer;
+        "
+      >
+        🎸
+      </button>
+      <button
+        onclick="sendEmote('❤️')"
+        style="
+          font-size: 22px;
+          padding: 8px 14px;
+          border-radius: 50px;
+          border: 2px solid #00ffcc;
+          background: rgba(11, 13, 23, 0.85);
+          color: #fff;
+          cursor: pointer;
+        "
+      >
+        ❤️
+      </button>
+      <button
+        onclick="sendEmote('😂')"
+        style="
+          font-size: 22px;
+          padding: 8px 14px;
+          border-radius: 50px;
+          border: 2px solid #00ffcc;
+          background: rgba(11, 13, 23, 0.85);
+          color: #fff;
+          cursor: pointer;
+        "
+      >
+        😂
+      </button>
+    </div>
+
+    <a-scene
+      background="color: #0b0d17"
+      networked-scene="room: vr-station-1; debug: true; adapter: socketio;"
+    >
+      <a-assets>
+        <video
+          id="broadcast-video"
+          src="./assets/test.mp4"
+          preload="auto"
+          loop="true"
+          crossorigin="anonymous"
+          playsinline
+          webkit-playsinline
+        ></video>
+
+        <!-- ▼ 頭と体＋頭上あだ名プレートをまとめたアバターテンプレート -->
+        <template id="avatar-template">
+          <a-entity class="avatar">
+            <a-cylinder
+              position="0 0.75 0"
+              radius="0.28"
+              height="1.1"
+              color="#00ccff"
+            ></a-cylinder>
+            <a-sphere
+              position="0 1.55 0"
+              radius="0.24"
+              color="#ffffff"
+            ></a-sphere>
+            <a-box
+              position="0 1.58 -0.2"
+              width="0.32"
+              height="0.1"
+              depth="0.1"
+              color="#ff5500"
+              material="emissive: #ff5500; emissiveIntensity: 0.8; shader: flat"
+            ></a-box>
+            <!-- ▼ 頭上のあだ名表示プレート -->
+            <a-plane
+              class="name-tag"
+              position="0 2.0 0"
+              width="1.6"
+              height="0.35"
+              material="transparent: true; shader: flat; side: double"
+            ></a-plane>
+          </a-entity>
+        </template>
+
+        <!-- ▼ アバターの頭部（カメラの向きを同期） -->
+        <template id="head-template">
+          <a-entity class="avatar-head">
+            <!-- 頭 -->
+            <a-sphere radius="0.24" color="#ffffff"></a-sphere>
+            <!-- ゴーグル（正面がわかるように） -->
+            <a-box
+              position="0 0.03 -0.2"
+              width="0.32"
+              height="0.1"
+              depth="0.1"
+              color="#ff5500"
+              material="emissive: #ff5500; emissiveIntensity: 0.8; shader: flat"
+            ></a-box>
+          </a-entity>
+        </template>
+      </a-assets>
+
+      <!-- 1階 アリーナフロア -->
+      <a-plane
+        width="28"
+        height="28"
+        rotation="-90 0 0"
+        position="0 0 0"
+        color="#181c2e"
+        material="roughness: 0.7; metalness: 0.2"
+      ></a-plane>
+
+      <!-- ステージ台（正面奥） -->
+      <a-box
+        position="0 0.4 -11.5"
+        width="22"
+        height="0.8"
+        depth="4.5"
+        color="#222740"
+      ></a-box>
+      <!-- ステージ縁のネオンライン -->
+      <a-box
+        position="0 0.82 -9.25"
+        width="22"
+        height="0.08"
+        depth="0.1"
+        material="color: #00ffcc; emissive: #00ffcc; emissiveIntensity: 1.5; shader: flat"
+      ></a-box>
+
+      <!-- 超大型壁面スクリーン（16:9 / 幅16m × 高さ9m） -->
+      <a-entity position="0 5.8 -13.2">
+        <!-- 外枠フレーム -->
+        <a-box width="16.6" height="9.6" depth="0.4" color="#111118"></a-box>
+        <!-- 映像スクリーン面 -->
+        <a-plane
+          id="main-screen"
+          src="#broadcast-video"
+          width="16"
+          height="9"
+          position="0 0 0.22"
+          color="#FFFFFF"
+          material="shader: flat"
+          class="clickable"
+        >
+          <a-text
+            id="screen-status-text"
+            value="ON AIR - VR BROADCAST HALL\n(CLICK TO PLAY)"
+            align="center"
+            color="#00FFCC"
+            width="16"
+            position="0 0 0.02"
+          ></a-text>
+        </a-plane>
+      </a-entity>
+
+      <!-- 2階 バルコニー席（高さ y = 4.2m / コの字型デッキ） -->
+      <a-entity id="second-floor">
+        <!-- 左側デッキ -->
+        <a-box
+          position="-11 4.0 1"
+          width="6"
+          height="0.4"
+          depth="24"
+          color="#252b45"
+        ></a-box>
+        <!-- 右側デッキ -->
+        <a-box
+          position="11 4.0 1"
+          width="6"
+          height="0.4"
+          depth="24"
+          color="#252b45"
+        ></a-box>
+        <!-- 後方デッキ -->
+        <a-box
+          position="0 4.0 11"
+          width="16"
+          height="0.4"
+          depth="6"
+          color="#252b45"
+        ></a-box>
+
+        <!-- 2階 半透明ガラス手すり＆ネオンバー -->
+        <!-- 左手すり -->
+        <a-plane
+          position="-8.05 4.7 -1"
+          rotation="0 90 0"
+          width="18"
+          height="1.0"
+          color="#00ccff"
+          material="transparent: true; opacity: 0.25; side: double"
+        ></a-plane>
+        <a-box
+          position="-8.05 5.2 -1"
+          width="0.08"
+          height="0.08"
+          depth="18"
+          material="color: #00ccff; emissive: #00ccff; emissiveIntensity: 1.2; shader: flat"
+        ></a-box>
+        <!-- 右手すり -->
+        <a-plane
+          position="8.05 4.7 -1"
+          rotation="0 -90 0"
+          width="18"
+          height="1.0"
+          color="#00ccff"
+          material="transparent: true; opacity: 0.25; side: double"
+        ></a-plane>
+        <a-box
+          position="8.05 5.2 -1"
+          width="0.08"
+          height="0.08"
+          depth="18"
+          material="color: #00ccff; emissive: #00ccff; emissiveIntensity: 1.2; shader: flat"
+        ></a-box>
+        <!-- 後方手すり -->
+        <a-plane
+          position="0 4.7 8.05"
+          rotation="0 180 0"
+          width="16.1"
+          height="1.0"
+          color="#00ccff"
+          material="transparent: true; opacity: 0.25; side: double"
+        ></a-plane>
+        <a-box
+          position="0 5.2 8.05"
+          width="16.1"
+          height="0.08"
+          depth="0.08"
+          material="color: #00ccff; emissive: #00ccff; emissiveIntensity: 1.2; shader: flat"
+        ></a-box>
+      </a-entity>
+
+      <!-- スタジオ外壁＆天井（吹き抜け空間） -->
+      <a-box
+        position="0 6 -14"
+        width="28"
+        height="12"
+        depth="0.5"
+        color="#121524"
+      ></a-box>
+      <a-box
+        position="0 6 14"
+        width="28"
+        height="12"
+        depth="0.5"
+        color="#121524"
+      ></a-box>
+      <a-box
+        position="-14 6 0"
+        width="0.5"
+        height="12"
+        depth="28"
+        color="#15192b"
+      ></a-box>
+      <a-box
+        position="14 6 0"
+        width="0.5"
+        height="12"
+        depth="28"
+        color="#15192b"
+      ></a-box>
+      <a-plane
+        position="0 12 0"
+        rotation="90 0 0"
+        width="28"
+        height="28"
+        color="#0e101c"
+      ></a-plane>
+
+      <!-- ▼ RPG風ワープ魔法陣（1階 ⇔ 2階） ▼ -->
+      <!-- 1階 左手前（炎のオレンジ）→ 2階 左側デッキへ -->
+      <a-entity
+        position="-5.5 0 6.5"
+        warp-portal="target: -11 4.2 3; color: #FF5500; radius: 1.4"
+      >
+        <a-text
+          value="TO 2F BALCONY"
+          align="center"
+          position="0 2.5 0"
+          color="#FF8844"
+          width="6"
+          look-at="#head"
+        ></a-text>
+      </a-entity>
+
+      <!-- 2階 左側デッキ奥（蒼い炎）→ 1階 アリーナ中央へ戻る -->
+      <a-entity
+        position="-11 4.2 8"
+        warp-portal="target: 0 0 5; color: #00AAFF; radius: 1.3"
+      >
+        <a-text
+          value="TO 1F ARENA"
+          align="center"
+          position="0 2.5 0"
+          color="#66CCFF"
+          width="6"
+        ></a-text>
+      </a-entity>
+
+      <!-- 1階 右手前（炎のオレンジ）→ 2階 右側デッキへ -->
+      <a-entity
+        position="5.5 0 6.5"
+        warp-portal="target: 11 4.2 3; color: #FF5500; radius: 1.4"
+      >
+        <a-text
+          value="TO 2F BALCONY"
+          align="center"
+          position="0 2.5 0"
+          color="#FF8844"
+          width="6"
+        ></a-text>
+      </a-entity>
+
+      <!-- 2階 右側デッキ奥（蒼い炎）→ 1階 アリーナ中央へ戻る -->
+      <a-entity
+        position="11 4.2 8"
+        warp-portal="target: 0 0 5; color: #00AAFF; radius: 1.3"
+      >
+        <a-text
+          value="TO 1F ARENA"
+          align="center"
+          position="0 2.5 0"
+          color="#66CCFF"
+          width="6"
+        ></a-text>
+      </a-entity>
+
+      <!-- プレイヤーリグ（NAF 同期対応） -->
+      <!-- プレイヤーリグ（NAF 同期対応） -->
+      <a-entity
+        id="rig"
+        movement-controls="speed: 0.25"
+        arena-bounds
+        position="0 0 8"
+        networked="template:#avatar-template; attachTemplateToLocal:false;"
+      >
+        <a-entity
+          id="head"
+          camera
+          position="0 1.6 0"
+          look-controls="enabled: true"
+          cursor="rayOrigin: mouse"
+          raycaster="objects: .clickable"
+        ></a-entity>
+      </a-entity>
+
+      <!-- 照明 -->
+      <a-light type="ambient" color="#99aadd" intensity="1.1"></a-light>
+      <a-light
+        type="point"
+        position="0 9 -4"
+        color="#ffffff"
+        intensity="0.9"
+        distance="30"
+      ></a-light>
+      <a-light
+        type="point"
+        position="-5.5 1.5 6.5"
+        color="#ff5500"
+        intensity="0.8"
+        distance="8"
+      ></a-light>
+      <a-light
+        type="point"
+        position="5.5 1.5 6.5"
+        color="#ff5500"
+        intensity="0.8"
+        distance="8"
+      ></a-light>
+    </a-scene>
+  </body>
+</html>
