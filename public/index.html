@@ -526,6 +526,17 @@
           joinOverlay.style.display = "none";
           appendChatMessage("", I18N[currentLang].joinedSelf(myNickname), true);
 
+          // 入室ボタンのクリックを利用してブラウザの音声再生制限を解除しておく
+          if (video && video.getAttribute("src")) {
+            video.muted = false;
+            video
+              .play()
+              .then(() => {
+                video.pause(); // いったん止めて相手からの同期データ待ちにする
+              })
+              .catch(() => {});
+          }
+
           if (window.NAF && NAF.connection.isConnected()) {
             NAF.connection.broadcastData("profile", { name: myNickname });
           }
@@ -615,9 +626,17 @@
                   I18N[currentLang].joinedPeer(data.name),
                   true,
                 );
+                // 自分のあだ名を返す
                 NAF.connection.sendData(senderId, "profile-reply", {
                   name: myNickname,
                 });
+                // ▼ 追加：現在スクリーンが再生中なら、今の秒数を途中参加者に送る
+                if (video && !video.paused) {
+                  NAF.connection.sendData(senderId, "screen-sync", {
+                    isPlaying: true,
+                    currentTime: video.currentTime,
+                  });
+                }
               }
             },
           );
