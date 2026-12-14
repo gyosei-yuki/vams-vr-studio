@@ -851,8 +851,8 @@
         現在時刻
       </button>
       <button
-        id="btn-sim-2100"
-        onclick="setRadioSimTime('21:00')"
+        id="btn-sim-2000"
+        onclick="setRadioSimTime('20:00')"
         style="
           background: #2a2d3d;
           color: #fff;
@@ -862,11 +862,11 @@
           cursor: pointer;
         "
       >
-        21:00
+        20:00
       </button>
       <button
-        id="btn-sim-2104"
-        onclick="setRadioSimTime('21:04')"
+        id="btn-sim-2004"
+        onclick="setRadioSimTime('20:04')"
         style="
           background: #2a2d3d;
           color: #fff;
@@ -876,7 +876,7 @@
           cursor: pointer;
         "
       >
-        21:04
+        20:04
       </button>
       <span style="align-self: center; color: #888; font-size: 11px"
         >[H] UI隠す</span
@@ -935,17 +935,17 @@
 
         window.setRadioSimTime = (timeStr) => {
           simulatedTime = timeStr;
-          ["btn-sim-now", "btn-sim-2100", "btn-sim-2104"].forEach((id) => {
+          ["btn-sim-now", "btn-sim-2000", "btn-sim-2004"].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.style.background = "#2a2d3d";
           });
           if (!timeStr)
             document.getElementById("btn-sim-now").style.background = "#ff3b5c";
-          if (timeStr === "21:00")
-            document.getElementById("btn-sim-2100").style.background =
+          if (timeStr === "20:00")
+            document.getElementById("btn-sim-2000").style.background =
               "#ff3b5c";
-          if (timeStr === "21:04")
-            document.getElementById("btn-sim-2104").style.background =
+          if (timeStr === "20:04")
+            document.getElementById("btn-sim-2004").style.background =
               "#ff3b5c";
 
           updateStationBoard(true);
