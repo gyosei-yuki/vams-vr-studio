@@ -1,0 +1,60 @@
+{
+  "stationName": "VAMS AI Station (第0回試験放送)",
+  "programs": [
+    {
+      "id": "ep0-01",
+      "start": "20:00",
+      "end": "20:04",
+      "title": "ガラス越しの雫",
+      "artist": "表現する元実務家",
+      "region": "JP / Iwate",
+      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "jacketUrl": "./images/track01.jpg",
+      "audioUrl": "./audio/track01.mp3"
+    },
+    {
+      "id": "ep0-02",
+      "start": "20:04",
+      "end": "20:08",
+      "title": "secret agent",
+      "artist": "表現する元実務家",
+      "region": "JP / Iwate",
+      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "jacketUrl": "./images/track02.jpg",
+      "audioUrl": "./audio/track02.mp3"
+    },
+    {
+      "id": "ep0-03",
+      "start": "20:08",
+      "end": "20:12",
+      "title": "明晰夢",
+      "artist": "表現する元実務家",
+      "region": "JP / Iwate",
+      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "jacketUrl": "./images/track03.jpg",
+      "audioUrl": "./audio/track03.mp3"
+    },
+    {
+      "id": "ep0-04",
+      "start": "20:12",
+      "end": "20:17",
+      "title": "WHAT?",
+      "artist": "表現する元実務家",
+      "region": "JP / Iwate",
+      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "jacketUrl": "./images/track04.jpg",
+      "audioUrl": "./audio/track04.mp3"
+    },
+    {
+      "id": "ep0-05",
+      "start": "20:17",
+      "end": "20:21",
+      "title": "ガラス越しの雫（ボーナストラック）",
+      "artist": "表現する元実務家",
+      "region": "JP / Iwate",
+      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "jacketUrl": "./images/track01.jpg",
+      "audioUrl": "./audio/track05.mp3"
+    }
+  ]
+}

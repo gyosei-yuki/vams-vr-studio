@@ -509,7 +509,6 @@
         setLanguage(currentLang); // 初期言語を反映
 
         const rig = document.querySelector("#rig");
-        const screen = document.querySelector("#main-screen");
         const video = document.querySelector("#broadcast-video");
         const statusText = document.querySelector("#screen-status-text");
 
@@ -526,15 +525,12 @@
           joinOverlay.style.display = "none";
           appendChatMessage("", I18N[currentLang].joinedSelf(myNickname), true);
 
-          // 入室ボタンのクリックを利用してブラウザの音声再生制限を解除しておく
-          if (video && video.getAttribute("src")) {
-            video.muted = false;
-            video
-              .play()
-              .then(() => {
-                video.pause(); // いったん止めて相手からの同期データ待ちにする
-              })
-              .catch(() => {});
+          // 入室ボタンのクリックでラジオ音声待機を自動ONにする
+          if (typeof window.toggleRadioAudio === "function") {
+            const btn = document.getElementById("btn-radio-audio");
+            if (btn && btn.textContent.includes("ON")) {
+              window.toggleRadioAudio();
+            }
           }
 
           if (window.NAF && NAF.connection.isConnected()) {
@@ -700,35 +696,598 @@
             }
           });
         }
-
-        screen.addEventListener("click", () => {
-          if (!video.getAttribute("src")) {
-            statusText.setAttribute(
-              "value",
-              "NO VIDEO FILE (./assets/test.mp4)",
-            );
-            return;
-          }
-          if (!video.paused && video.muted) {
-            video.muted = false;
-            statusText.setAttribute("visible", false);
-            return;
-          }
-          const nextPlaying = video.paused;
-          applyVideoState(nextPlaying, video.currentTime);
-
-          if (window.NAF && NAF.connection.isConnected()) {
-            NAF.connection.broadcastData("screen-sync", {
-              isPlaying: nextPlaying,
-              currentTime: video.currentTime,
-            });
-          }
-        });
       });
     </script>
   </head>
 
   <body>
+    <!-- ラジオ音声再生用プレイヤー＆テキスト描画用Canvas -->
+    <audio id="radio-player" preload="auto"></audio>
+    <canvas
+      id="board-canvas"
+      width="1024"
+      height="892"
+      style="display: none"
+    ></canvas>
+    <canvas
+      id="clock-canvas"
+      width="1024"
+      height="102"
+      style="display: none"
+    ></canvas>
+
+    <!-- 左下：番組表（タイムライン）UI -->
+    <div
+      id="timeline-ui"
+      style="
+        position: fixed;
+        bottom: 16px;
+        left: 16px;
+        z-index: 999;
+        font-family: sans-serif;
+        color: #fff;
+      "
+    >
+      <!-- ポップアップ本体（初期状態は非表示） -->
+      <div
+        id="timeline-panel"
+        style="
+          display: none;
+          width: 310px;
+          max-height: 360px;
+          overflow-y: auto;
+          margin-bottom: 10px;
+          background: rgba(17, 19, 31, 0.94);
+          border: 1px solid #00ffcc;
+          border-radius: 8px;
+          padding: 12px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+        "
+      >
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #2d324d;
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+          "
+        >
+          <span style="font-weight: bold; font-size: 13px; color: #00ffcc">
+            📜 本日のタイムライン (JST)
+          </span>
+          <button
+            onclick="toggleTimelinePanel()"
+            style="
+              background: transparent;
+              border: none;
+              color: #aaa;
+              font-size: 16px;
+              cursor: pointer;
+              line-height: 1;
+            "
+          >
+            ×
+          </button>
+        </div>
+
+        <!-- 番組リスト描画エリア -->
+        <div
+          id="timeline-list"
+          style="display: flex; flex-direction: column; gap: 8px"
+        ></div>
+      </div>
+
+      <!-- 左下の開閉ボタン -->
+      <button
+        id="btn-timeline-toggle"
+        onclick="toggleTimelinePanel()"
+        style="
+          background: rgba(17, 19, 31, 0.9);
+          color: #00ffcc;
+          border: 1px solid #00ffcc;
+          border-radius: 8px;
+          padding: 9px 14px;
+          font-size: 13px;
+          font-weight: bold;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        "
+      >
+        📜 番組表
+      </button>
+    </div>
+
+    <!-- ラジオ操作HUD（キーボードの「H」キーで表示/非表示を切り替え可能） -->
+    <div
+      id="radio-hud"
+      style="
+        position: fixed;
+        bottom: 16px;
+        right: 76px;
+        z-index: 999;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        background: rgba(17, 17, 24, 0.88);
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: 1px solid #00ffcc;
+        font-family: sans-serif;
+        font-size: 13px;
+        color: #fff;
+      "
+    >
+      <button
+        id="btn-radio-audio"
+        onclick="toggleRadioAudio()"
+        style="
+          background: #00b894;
+          color: #111;
+          border: none;
+          border-radius: 4px;
+          padding: 6px 12px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        ▶ ラジオ音声ON
+      </button>
+      <button
+        id="btn-sim-now"
+        onclick="setRadioSimTime(null)"
+        style="
+          background: #ff3b5c;
+          color: #fff;
+          border: none;
+          border-radius: 4px;
+          padding: 6px 10px;
+          cursor: pointer;
+        "
+      >
+        現在時刻
+      </button>
+      <button
+        id="btn-sim-2100"
+        onclick="setRadioSimTime('21:00')"
+        style="
+          background: #2a2d3d;
+          color: #fff;
+          border: 1px solid #555;
+          border-radius: 4px;
+          padding: 6px 10px;
+          cursor: pointer;
+        "
+      >
+        21:00
+      </button>
+      <button
+        id="btn-sim-2104"
+        onclick="setRadioSimTime('21:04')"
+        style="
+          background: #2a2d3d;
+          color: #fff;
+          border: 1px solid #555;
+          border-radius: 4px;
+          padding: 6px 10px;
+          cursor: pointer;
+        "
+      >
+        21:04
+      </button>
+      <span style="align-self: center; color: #888; font-size: 11px"
+        >[H] UI隠す</span
+      >
+    </div>
+
+    <script>
+      (function () {
+        let scheduleData = { stationName: "VAMS Radio", programs: [] };
+        let simulatedTime = null;
+        let lastRenderedId = null;
+        let isAudioEnabled = false;
+
+        const audioEl = document.getElementById("radio-player");
+
+        // Hキーで録画時に操作パネルを隠す
+        window.addEventListener("keydown", (e) => {
+          if (e.key === "h" || e.key === "H") {
+            const hud = document.getElementById("radio-hud");
+            const tl = document.getElementById("timeline-ui");
+            const isHidden = hud && hud.style.display === "none";
+            if (hud) hud.style.display = isHidden ? "flex" : "none";
+            if (tl) tl.style.display = isHidden ? "block" : "none";
+          }
+        });
+
+        const toMinutes = (timeStr) => {
+          const [h, m] = timeStr.split(":").map(Number);
+          return h * 60 + m;
+        };
+
+        const getCurrentSeconds = () => {
+          if (simulatedTime) return toMinutes(simulatedTime) * 60;
+          const now = new Date();
+          return (
+            now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+          );
+        };
+
+        window.toggleRadioAudio = () => {
+          isAudioEnabled = !isAudioEnabled;
+          const btn = document.getElementById("btn-radio-audio");
+          if (isAudioEnabled) {
+            btn.textContent = "🔊 放送中（ミュート）";
+            btn.style.background = "#ff3b5c";
+            btn.style.color = "#fff";
+            audioEl.play().catch(() => {});
+            updateStationBoard(true);
+          } else {
+            btn.textContent = "▶ ラジオ音声ON";
+            btn.style.background = "#00b894";
+            btn.style.color = "#111";
+            audioEl.pause();
+          }
+        };
+
+        window.setRadioSimTime = (timeStr) => {
+          simulatedTime = timeStr;
+          ["btn-sim-now", "btn-sim-2100", "btn-sim-2104"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.style.background = "#2a2d3d";
+          });
+          if (!timeStr)
+            document.getElementById("btn-sim-now").style.background = "#ff3b5c";
+          if (timeStr === "21:00")
+            document.getElementById("btn-sim-2100").style.background =
+              "#ff3b5c";
+          if (timeStr === "21:04")
+            document.getElementById("btn-sim-2104").style.background =
+              "#ff3b5c";
+
+          updateStationBoard(true);
+        };
+
+        const syncAudioPlayback = (currentTrack, nowSec, forceSeek = false) => {
+          if (!isAudioEnabled) return;
+
+          if (!currentTrack || !currentTrack.audioUrl) {
+            audioEl.pause();
+            audioEl.removeAttribute("src");
+            audioEl.dataset.trackId = "";
+            return;
+          }
+
+          const startSec = toMinutes(currentTrack.start) * 60;
+          const offsetSec = Math.max(0, nowSec - startSec);
+
+          if (audioEl.dataset.trackId !== currentTrack.id) {
+            audioEl.dataset.trackId = currentTrack.id;
+            audioEl.src = currentTrack.audioUrl;
+            audioEl.load();
+
+            const startPlay = () => {
+              if (audioEl.duration && offsetSec < audioEl.duration) {
+                audioEl.currentTime = offsetSec;
+              }
+              audioEl
+                .play()
+                .catch((err) => console.error("音声再生エラー:", err));
+            };
+
+            if (audioEl.readyState >= 1) {
+              startPlay();
+            } else {
+              audioEl.addEventListener("loadedmetadata", startPlay, {
+                once: true,
+              });
+            }
+          } else if (forceSeek) {
+            if (audioEl.duration && offsetSec < audioEl.duration) {
+              audioEl.currentTime = offsetSec;
+            }
+            if (audioEl.paused) {
+              audioEl
+                .play()
+                .catch((err) => console.error("音声再生エラー:", err));
+            }
+          }
+        };
+
+        // タイムラインパネルの開閉
+        window.toggleTimelinePanel = () => {
+          const panel = document.getElementById("timeline-panel");
+          if (!panel) return;
+          const isOpen = panel.style.display === "block";
+          panel.style.display = isOpen ? "none" : "block";
+          if (!isOpen) {
+            renderTimelineList();
+          }
+        };
+
+        // schedule.json からタイムライン一覧を生成
+        const renderTimelineList = () => {
+          const listEl = document.getElementById("timeline-list");
+          if (!listEl) return;
+
+          const nowMin = Math.floor(getCurrentSeconds() / 60);
+          const programs = scheduleData.programs || [];
+
+          if (programs.length === 0) {
+            listEl.innerHTML =
+              '<div style="color:#888;font-size:12px;">番組データがありません</div>';
+            return;
+          }
+
+          listEl.innerHTML = programs
+            .map((p) => {
+              const isOnAir =
+                nowMin >= toMinutes(p.start) && nowMin < toMinutes(p.end);
+              const borderCol = isOnAir ? "#ff3b5c" : "#2d324d";
+              const bgCol = isOnAir ? "rgba(255, 59, 92, 0.16)" : "#1a1d2e";
+              const badgeHtml = isOnAir
+                ? '<span style="background:#ff3b5c;color:#fff;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:bold;margin-left:6px;">ON AIR</span>'
+                : "";
+
+              return `
+                <div style="
+                  background: ${bgCol};
+                  border: 1px solid ${borderCol};
+                  border-left: 4px solid ${isOnAir ? "#ff3b5c" : "#4ea8de"};
+                  border-radius: 5px;
+                  padding: 7px 10px;
+                ">
+                  <div style="font-size: 11px; color: #aaa; margin-bottom: 2px;">
+                    ${p.start} - ${p.end} ${badgeHtml}
+                  </div>
+                  <div style="font-size: 13px; font-weight: bold; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    ${p.title}
+                  </div>
+                  <div style="font-size: 11px; color: #4ea8de;">
+                    ${p.artist} (${p.region})
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+        };
+
+        const drawInfoCanvas = (currentTrack, nextTrack, timeLabel) => {
+          const canvas = document.getElementById("board-canvas");
+          const ctx = canvas.getContext("2d");
+
+          ctx.fillStyle = "#191c2b";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          // 枠線アクセント
+          ctx.strokeStyle = "#2d324d";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+
+          // ON AIR バッジ
+          ctx.fillStyle = currentTrack ? "#ff3b5c" : "#4a4e69";
+          ctx.fillRect(40, 44, 190, 54);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 30px sans-serif";
+          ctx.fillText(currentTrack ? "● ON AIR" : "STANDBY", 62, 81);
+
+          // 局名と時刻
+          ctx.fillStyle = "#00ffcc";
+          ctx.font = "bold 28px sans-serif";
+          ctx.fillText(
+            `${scheduleData.stationName}  |  ${timeLabel} (JST)`,
+            255,
+            81,
+          );
+
+          if (currentTrack) {
+            // 曲名
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 56px sans-serif";
+            ctx.fillText(currentTrack.title, 40, 195, 940);
+
+            // アーティスト & 地域
+            ctx.fillStyle = "#4ea8de";
+            ctx.font = "bold 38px sans-serif";
+            ctx.fillText(
+              `${currentTrack.artist}  (${currentTrack.region})`,
+              40,
+              268,
+              940,
+            );
+
+            // クレジット
+            ctx.fillStyle = "#dddddd";
+            ctx.font = "28px sans-serif";
+            ctx.fillText(currentTrack.credits || "", 40, 340, 940);
+
+            // 放送枠
+            ctx.fillStyle = "#99a1b8";
+            ctx.font = "26px sans-serif";
+            ctx.fillText(
+              `Time Slot: ${currentTrack.start} - ${currentTrack.end}`,
+              40,
+              398,
+            );
+          } else {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 44px sans-serif";
+            ctx.fillText("現在は放送休止中（オフエア）です", 40, 210);
+            ctx.fillStyle = "#aaaaaa";
+            ctx.font = "28px sans-serif";
+            ctx.fillText(
+              "番組表（ラテ欄）で次回の開局時間をご確認ください",
+              40,
+              275,
+            );
+          }
+
+          // 区切り線
+          ctx.strokeStyle = "#333854";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(40, 475);
+          ctx.lineTo(984, 475);
+          ctx.stroke();
+
+          // UP NEXT
+          ctx.fillStyle = "#ffd166";
+          ctx.font = "bold 30px sans-serif";
+          ctx.fillText("UP NEXT ▸", 40, 545);
+
+          if (nextTrack) {
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 36px sans-serif";
+            ctx.fillText(
+              `${nextTrack.start}  ${nextTrack.title}`,
+              40,
+              610,
+              940,
+            );
+            ctx.fillStyle = "#4ea8de";
+            ctx.font = "30px sans-serif";
+            ctx.fillText(
+              `Artist: ${nextTrack.artist} (${nextTrack.region})`,
+              40,
+              662,
+              940,
+            );
+          } else {
+            ctx.fillStyle = "#888888";
+            ctx.font = "30px sans-serif";
+            ctx.fillText("本日の放送プログラムは以上です", 40, 615);
+          }
+
+          const boardEl = document.getElementById("vr-info-board");
+          const mesh = boardEl && boardEl.getObject3D("mesh");
+          if (mesh && mesh.material && mesh.material.map) {
+            mesh.material.map.needsUpdate = true;
+          }
+        };
+
+        const updateStationBoard = (force = false) => {
+          const nowSec = getCurrentSeconds();
+          const nowMin = Math.floor(nowSec / 60);
+          const programs = scheduleData.programs || [];
+
+          const currentIndex = programs.findIndex(
+            (p) => nowMin >= toMinutes(p.start) && nowMin < toMinutes(p.end),
+          );
+          const currentTrack =
+            currentIndex !== -1 ? programs[currentIndex] : null;
+          const nextTrack =
+            currentIndex !== -1
+              ? programs[currentIndex + 1] || null
+              : programs.find((p) => toMinutes(p.start) > nowMin) || null;
+
+          syncAudioPlayback(currentTrack, nowSec, force);
+
+          const currentId = currentTrack ? currentTrack.id : "none";
+          if (!force && currentId === lastRenderedId) return;
+          lastRenderedId = currentId;
+
+          const jacketEl = document.getElementById("vr-jacket");
+          if (currentTrack && currentTrack.jacketUrl) {
+            jacketEl.setAttribute("src", currentTrack.jacketUrl);
+            jacketEl.setAttribute("color", "#ffffff");
+          } else {
+            jacketEl.setAttribute("src", "");
+            jacketEl.setAttribute("color", "#242738");
+          }
+
+          const now = new Date();
+          const timeLabel =
+            simulatedTime ||
+            `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+          drawInfoCanvas(currentTrack, nextTrack, timeLabel);
+          renderTimelineList();
+        };
+
+        // デュアルタイム時計（TOKYO / TAIPEI）を描画
+        const drawClockCanvas = () => {
+          const canvas = document.getElementById("clock-canvas");
+          if (!canvas) return;
+          const ctx = canvas.getContext("2d");
+
+          let jstHour, jstMin, jstSec;
+          if (simulatedTime) {
+            const [h, m] = simulatedTime.split(":").map(Number);
+            jstHour = h;
+            jstMin = m;
+            jstSec = 0;
+          } else {
+            const now = new Date();
+            jstHour = now.getHours();
+            jstMin = now.getMinutes();
+            jstSec = now.getSeconds();
+          }
+
+          // 台湾時間（TST）は東京（JST）から -1時間
+          const twHour = (jstHour + 23) % 24;
+
+          const pad = (n) => String(n).padStart(2, "0");
+          const tokyoStr = `${pad(jstHour)}:${pad(jstMin)}${simulatedTime ? "" : ":" + pad(jstSec)}`;
+          const taipeiStr = `${pad(twHour)}:${pad(jstMin)}${simulatedTime ? "" : ":" + pad(jstSec)}`;
+
+          // 背景と枠線
+          ctx.fillStyle = "#11131f";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = "#00ffcc";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+
+          // 左側：TOKYO (JST)
+          ctx.fillStyle = "#00ffcc";
+          ctx.font = "bold 26px sans-serif";
+          ctx.fillText("TOKYO (JST)", 45, 62);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 46px monospace";
+          ctx.fillText(tokyoStr, 235, 68);
+
+          // 中央の仕切り線
+          ctx.strokeStyle = "#333854";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(512, 18);
+          ctx.lineTo(512, 84);
+          ctx.stroke();
+
+          // 右側：TAIPEI (TST)
+          ctx.fillStyle = "#ffd166";
+          ctx.font = "bold 26px sans-serif";
+          ctx.fillText("TAIPEI (TST)", 555, 62);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 46px monospace";
+          ctx.fillText(taipeiStr, 745, 68);
+
+          const clockEl = document.getElementById("vr-clock-board");
+          const mesh = clockEl && clockEl.getObject3D("mesh");
+          if (mesh && mesh.material && mesh.material.map) {
+            mesh.material.map.needsUpdate = true;
+          }
+        };
+
+        window.addEventListener("DOMContentLoaded", async () => {
+          try {
+            const res = await fetch("./data/schedule.json");
+            scheduleData = await res.json();
+          } catch (e) {
+            console.error("schedule.json の読み込みに失敗:", e);
+          }
+          updateStationBoard(true);
+          drawClockCanvas();
+          setInterval(() => {
+            updateStationBoard(false);
+            drawClockCanvas();
+          }, 1000);
+        });
+      })();
+    </script>
+
     <!-- ▼ 1. 入室画面（日本語 ＋ 繁體中文 併記） -->
     <div
       id="join-overlay"
@@ -1170,28 +1729,46 @@
 
       <!-- 超大型壁面スクリーン（16:9 / 幅16m × 高さ9m） -->
       <a-entity position="0 5.8 -13.2">
+        <!-- ★追加：スクリーン上のデュアルタイム時計ボード（TOKYO / TAIPEI） -->
+        <a-plane
+          id="vr-clock-board"
+          position="0 5.45 0.1"
+          width="11.0"
+          height="1.1"
+          material="src: #clock-canvas; shader: flat; transparent: false"
+        ></a-plane>
+
         <!-- 外枠フレーム -->
         <a-box width="16.6" height="9.6" depth="0.4" color="#111118"></a-box>
-        <!-- 映像スクリーン面 -->
+
+        <!-- スクリーン背景面 -->
         <a-plane
-          id="main-screen"
-          src="#broadcast-video"
           width="16"
           height="9"
-          position="0 0 0.22"
-          color="#FFFFFF"
+          position="0 0 0.21"
+          color="#141622"
           material="shader: flat"
-          class="clickable"
-        >
-          <a-text
-            id="screen-status-text"
-            value="ON AIR - VR BROADCAST HALL\n(CLICK TO PLAY)"
-            align="center"
-            color="#00FFCC"
-            width="16"
-            position="0 0 0.02"
-          ></a-text>
-        </a-plane>
+        ></a-plane>
+
+        <!-- 左側：アルバムジャケット表示 -->
+        <a-plane
+          id="vr-jacket"
+          position="-4.1 0 0.23"
+          width="6.8"
+          height="6.8"
+          color="#242738"
+          material="shader: flat"
+          src=""
+        ></a-plane>
+
+        <!-- 右側：曲名・アーティスト・クレジット・UP NEXT 情報ボード -->
+        <a-plane
+          id="vr-info-board"
+          position="3.6 0 0.23"
+          width="7.8"
+          height="6.8"
+          material="src: #board-canvas; shader: flat; transparent: false"
+        ></a-plane>
       </a-entity>
 
       <!-- 2階 バルコニー席（高さ y = 4.2m / コの字型デッキ） -->
@@ -1367,7 +1944,6 @@
         ></a-text>
       </a-entity>
 
-      <!-- プレイヤーリグ（NAF 同期対応） -->
       <!-- プレイヤーリグ（NAF 同期対応） -->
       <a-entity
         id="rig"
