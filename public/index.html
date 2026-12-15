@@ -7,6 +7,7 @@
     <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.5.4/dist/aframe-extras.min.js"></script>
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://unpkg.com/networked-aframe@^0.14.0/dist/networked-aframe.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
     <script>
       // ----------------------------------------------------------
@@ -218,6 +219,14 @@
           showChat: "💬 チャット",
           joinedSelf: (n) => `🎧 ${n} さんが入室しました`,
           joinedPeer: (n) => `✨ ${n} さんが入室しました`,
+          programBtn: "📜 番組表",
+          timelineTitle: "📜 本日のタイムライン (JST)",
+          artistLinkBtn: "🔗 公式サイト",
+          artistLinkHeader: "🔗 公式サイトはこちら",
+          noPrograms: "番組データがありません",
+          offAirTitle: "現在は放送休止中（オフエア）です",
+          offAirSub: "番組表（ラテ欄）で次回の開局時間をご確認ください",
+          endOfBroadcast: "本日の放送プログラムは以上です",
         },
         zh: {
           chatTitle: "公開聊天室",
@@ -228,6 +237,14 @@
           showChat: "💬 聊天室",
           joinedSelf: (n) => `🎧 ${n} 進入了空間`,
           joinedPeer: (n) => `✨ ${n} 進入了空間`,
+          programBtn: "📜 節目表",
+          timelineTitle: "📜 今日節目表 (台灣時間 TST)",
+          artistLinkBtn: "🔗 官方網站",
+          artistLinkHeader: "🔗 官方網站連結",
+          noPrograms: "目前沒有節目資料",
+          offAirTitle: "目前為休息時段（Off Air）",
+          offAirSub: "請點擊左下角「節目表」確認下次開播時間",
+          endOfBroadcast: "今日的廣播節目已全數播畢",
         },
       };
 
@@ -254,6 +271,16 @@
         document.getElementById("chat-toggle-btn").textContent =
           box.style.display === "none" ? t.showChat : t.hideChat;
 
+        // ▼ 追加：番組表ボタンとタイムライン見出しの言語切替
+        const progBtn = document.getElementById("btn-timeline-toggle");
+        if (progBtn) progBtn.textContent = t.programBtn;
+        const tlTitle = document.getElementById("timeline-header-title");
+        if (tlTitle) tlTitle.textContent = t.timelineTitle;
+        const linkBtn = document.getElementById("btn-artist-link-toggle");
+        if (linkBtn) linkBtn.textContent = t.artistLinkBtn;
+        const linkHeader = document.getElementById("artist-link-header");
+        if (linkHeader) linkHeader.textContent = t.artistLinkHeader;
+
         // 入室モーダル側の言語ボタン見た目更新
         const btnJa = document.getElementById("lang-btn-ja");
         const btnZh = document.getElementById("lang-btn-zh");
@@ -262,6 +289,11 @@
           btnJa.style.color = lang === "ja" ? "#0b0d17" : "#00ffcc";
           btnZh.style.background = lang === "zh" ? "#00ffcc" : "transparent";
           btnZh.style.color = lang === "zh" ? "#0b0d17" : "#00ffcc";
+        }
+
+        // ▼ 追加：スクリーンと番組表リストを即座に再描画
+        if (typeof window.refreshStationLanguage === "function") {
+          window.refreshStationLanguage();
         }
       };
 
@@ -716,7 +748,7 @@
       style="display: none"
     ></canvas>
 
-    <!-- 左下：番組表（タイムライン）UI -->
+    <!-- 左下：番組表 ＆ 公式サイト（アーティストリンク）UI -->
     <div
       id="timeline-ui"
       style="
@@ -728,7 +760,7 @@
         color: #fff;
       "
     >
-      <!-- ポップアップ本体（初期状態は非表示） -->
+      <!-- ① 番組表ポップアップ本体 -->
       <div
         id="timeline-panel"
         style="
@@ -754,7 +786,10 @@
             margin-bottom: 10px;
           "
         >
-          <span style="font-weight: bold; font-size: 13px; color: #00ffcc">
+          <span
+            id="timeline-header-title"
+            style="font-weight: bold; font-size: 13px; color: #00ffcc"
+          >
             📜 本日のタイムライン (JST)
           </span>
           <button
@@ -771,37 +806,162 @@
             ×
           </button>
         </div>
-
-        <!-- 番組リスト描画エリア -->
         <div
           id="timeline-list"
           style="display: flex; flex-direction: column; gap: 8px"
         ></div>
       </div>
 
-      <!-- 左下の開閉ボタン -->
-      <button
-        id="btn-timeline-toggle"
-        onclick="toggleTimelinePanel()"
+      <!-- ② 公式サイト・QRコードポップアップ本体 -->
+      <div
+        id="artist-link-panel"
         style="
-          background: rgba(17, 19, 31, 0.9);
-          color: #00ffcc;
-          border: 1px solid #00ffcc;
+          display: none;
+          width: 270px;
+          margin-bottom: 10px;
+          background: rgba(17, 19, 31, 0.94);
+          border: 1px solid #00ccff;
           border-radius: 8px;
-          padding: 9px 14px;
-          font-size: 13px;
-          font-weight: bold;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          gap: 6px;
+          padding: 14px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+          text-align: center;
         "
       >
-        📜 番組表
-      </button>
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #2d324d;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+          "
+        >
+          <span
+            id="artist-link-header"
+            style="font-weight: bold; font-size: 13px; color: #00ccff"
+          >
+            🔗 公式サイトはこちら
+          </span>
+          <button
+            onclick="toggleArtistLinkPanel()"
+            style="
+              background: transparent;
+              border: none;
+              color: #aaa;
+              font-size: 16px;
+              cursor: pointer;
+              line-height: 1;
+            "
+          >
+            ×
+          </button>
+        </div>
+
+        <div
+          id="artist-link-name"
+          style="font-size: 14px; font-weight: bold; margin-bottom: 4px"
+        >
+          —
+        </div>
+        <div
+          id="artist-link-song"
+          style="font-size: 12px; color: #aaa; margin-bottom: 12px"
+        >
+          現在はオフエア中です
+        </div>
+
+        <!-- QRコード描画エリア（スマホ読み取り用に白背景枠付き） -->
+        <div
+          id="artist-qr-wrap"
+          style="
+            display: none;
+            background: #ffffff;
+            padding: 10px;
+            border-radius: 8px;
+            width: 148px;
+            height: 148px;
+            margin: 0 auto 12px;
+            align-items: center;
+            justify-content: center;
+          "
+        >
+          <div id="artist-qr-box"></div>
+        </div>
+
+        <!-- PCクリック用リンクボタン -->
+        <a
+          id="artist-link-anchor"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          style="
+            display: none;
+            padding: 8px 12px;
+            background: #00ccff;
+            color: #0b0d17;
+            font-weight: bold;
+            font-size: 12px;
+            border-radius: 6px;
+            text-decoration: none;
+          "
+        >
+          🌐 ページを開く / 開啟連結
+        </a>
+        <div
+          id="artist-link-empty"
+          style="font-size: 12px; color: #888; padding: 8px 0"
+        >
+          登録されたリンクはありません
+        </div>
+      </div>
+
+      <!-- 左下の開閉ボタン（横並び） -->
+      <div style="display: flex; gap: 8px">
+        <button
+          id="btn-timeline-toggle"
+          onclick="toggleTimelinePanel()"
+          style="
+            background: rgba(17, 19, 31, 0.9);
+            color: #00ffcc;
+            border: 1px solid #00ffcc;
+            border-radius: 8px;
+            padding: 9px 14px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+          "
+        >
+          📜 番組表
+        </button>
+
+        <button
+          id="btn-artist-link-toggle"
+          onclick="toggleArtistLinkPanel()"
+          style="
+            background: rgba(17, 19, 31, 0.9);
+            color: #00ccff;
+            border: 1px solid #00ccff;
+            border-radius: 8px;
+            padding: 9px 14px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+          "
+        >
+          🔗 公式サイト
+        </button>
+      </div>
     </div>
 
     <!-- ラジオ操作HUD（キーボードの「H」キーで表示/非表示を切り替え可能） -->
+    <!-- ラジオ操作HUD（管理人のみ表示） -->
     <div
       id="radio-hud"
       style="
@@ -809,7 +969,7 @@
         bottom: 16px;
         right: 76px;
         z-index: 999;
-        display: flex;
+        display: none;
         flex-wrap: wrap;
         gap: 8px;
         background: rgba(17, 17, 24, 0.88);
@@ -892,13 +1052,17 @@
 
         const audioEl = document.getElementById("radio-player");
 
+        // URLに ?admin=1 が付いている場合のみ管理人扱い
+        const isAdmin =
+          new URLSearchParams(window.location.search).get("admin") === "1";
+
         // Hキーで録画時に操作パネルを隠す
         window.addEventListener("keydown", (e) => {
           if (e.key === "h" || e.key === "H") {
             const hud = document.getElementById("radio-hud");
             const tl = document.getElementById("timeline-ui");
-            const isHidden = hud && hud.style.display === "none";
-            if (hud) hud.style.display = isHidden ? "flex" : "none";
+            const isHidden = tl && tl.style.display === "none";
+            if (isAdmin && hud) hud.style.display = isHidden ? "flex" : "none";
             if (tl) tl.style.display = isHidden ? "block" : "none";
           }
         });
@@ -906,6 +1070,13 @@
         const toMinutes = (timeStr) => {
           const [h, m] = timeStr.split(":").map(Number);
           return h * 60 + m;
+        };
+
+        const formatDisplayTime = (timeStr) => {
+          if (currentLang !== "zh") return timeStr;
+          const [h, m] = timeStr.split(":").map(Number);
+          const twHour = (h + 23) % 24;
+          return `${String(twHour).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
         };
 
         const getCurrentSeconds = () => {
@@ -997,14 +1168,80 @@
           }
         };
 
-        // タイムラインパネルの開閉
+        // 番組表パネル開閉（開くときは公式サイトパネルを閉じる）
         window.toggleTimelinePanel = () => {
           const panel = document.getElementById("timeline-panel");
+          const linkPanel = document.getElementById("artist-link-panel");
           if (!panel) return;
           const isOpen = panel.style.display === "block";
+          if (linkPanel) linkPanel.style.display = "none";
           panel.style.display = isOpen ? "none" : "block";
-          if (!isOpen) {
-            renderTimelineList();
+          if (!isOpen) renderTimelineList();
+        };
+
+        // 公式サイトパネル開閉（開くときは番組表パネルを閉じる）
+        window.toggleArtistLinkPanel = () => {
+          const panel = document.getElementById("artist-link-panel");
+          const tlPanel = document.getElementById("timeline-panel");
+          if (!panel) return;
+          const isOpen = panel.style.display === "block";
+          if (tlPanel) tlPanel.style.display = "none";
+          panel.style.display = isOpen ? "none" : "block";
+        };
+
+        // 放送中の曲に合わせてリンクとQRコードを更新
+        const updateArtistLinkPanel = (currentTrack) => {
+          const nameEl = document.getElementById("artist-link-name");
+          const songEl = document.getElementById("artist-link-song");
+          const qrWrap = document.getElementById("artist-qr-wrap");
+          const qrBox = document.getElementById("artist-qr-box");
+          const anchor = document.getElementById("artist-link-anchor");
+          const emptyEl = document.getElementById("artist-link-empty");
+          if (!nameEl || !qrBox) return;
+
+          if (!currentTrack) {
+            nameEl.textContent = "VAMS AI Station";
+            songEl.textContent =
+              currentLang === "zh" ? "目前為休息時段" : "現在は放送休止中です";
+            qrWrap.style.display = "none";
+            anchor.style.display = "none";
+            emptyEl.style.display = "block";
+            emptyEl.textContent =
+              currentLang === "zh"
+                ? "開播後將顯示創作者連結"
+                : "放送が始まるとリンクが表示されます";
+            return;
+          }
+
+          nameEl.textContent = `${currentTrack.artist} (${currentTrack.region})`;
+          songEl.textContent = `♪ ${currentTrack.title}`;
+
+          if (currentTrack.url) {
+            anchor.href = currentTrack.url;
+            anchor.style.display = "inline-block";
+            emptyEl.style.display = "none";
+
+            // QRコード再生成
+            qrBox.innerHTML = "";
+            qrWrap.style.display = "flex";
+            if (window.QRCode) {
+              new QRCode(qrBox, {
+                text: currentTrack.url,
+                width: 128,
+                height: 128,
+                colorDark: "#0b0d17",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M,
+              });
+            }
+          } else {
+            qrWrap.style.display = "none";
+            anchor.style.display = "none";
+            emptyEl.style.display = "block";
+            emptyEl.textContent =
+              currentLang === "zh"
+                ? "未設定外部連結"
+                : "リンクは登録されていません";
           }
         };
 
@@ -1013,12 +1250,12 @@
           const listEl = document.getElementById("timeline-list");
           if (!listEl) return;
 
+          const t = I18N[currentLang] || I18N.ja;
           const nowMin = Math.floor(getCurrentSeconds() / 60);
           const programs = scheduleData.programs || [];
 
           if (programs.length === 0) {
-            listEl.innerHTML =
-              '<div style="color:#888;font-size:12px;">番組データがありません</div>';
+            listEl.innerHTML = `<div style="color:#888;font-size:12px;">${t.noPrograms}</div>`;
             return;
           }
 
@@ -1041,7 +1278,7 @@
                   padding: 7px 10px;
                 ">
                   <div style="font-size: 11px; color: #aaa; margin-bottom: 2px;">
-                    ${p.start} - ${p.end} ${badgeHtml}
+                    ${formatDisplayTime(p.start)} - ${formatDisplayTime(p.end)} ${badgeHtml}
                   </div>
                   <div style="font-size: 13px; font-weight: bold; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     ${p.title}
@@ -1113,16 +1350,13 @@
               398,
             );
           } else {
+            const t = I18N[currentLang] || I18N.ja;
             ctx.fillStyle = "#ffffff";
             ctx.font = "bold 44px sans-serif";
-            ctx.fillText("現在は放送休止中（オフエア）です", 40, 210);
+            ctx.fillText(t.offAirTitle, 40, 210, 940);
             ctx.fillStyle = "#aaaaaa";
             ctx.font = "28px sans-serif";
-            ctx.fillText(
-              "番組表（ラテ欄）で次回の開局時間をご確認ください",
-              40,
-              275,
-            );
+            ctx.fillText(t.offAirSub, 40, 275, 940);
           }
 
           // 区切り線
@@ -1142,7 +1376,7 @@
             ctx.fillStyle = "#ffffff";
             ctx.font = "bold 36px sans-serif";
             ctx.fillText(
-              `${nextTrack.start}  ${nextTrack.title}`,
+              `${formatDisplayTime(nextTrack.start)}  ${nextTrack.title}`,
               40,
               610,
               940,
@@ -1156,9 +1390,12 @@
               940,
             );
           } else {
-            ctx.fillStyle = "#888888";
-            ctx.font = "30px sans-serif";
-            ctx.fillText("本日の放送プログラムは以上です", 40, 615);
+            ctx.fillText(
+              (I18N[currentLang] || I18N.ja).endOfBroadcast,
+              40,
+              615,
+              940,
+            );
           }
 
           const boardEl = document.getElementById("vr-info-board");
@@ -1204,6 +1441,7 @@
             `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
           drawInfoCanvas(currentTrack, nextTrack, timeLabel);
+          updateArtistLinkPanel(currentTrack);
           renderTimelineList();
         };
 
@@ -1271,7 +1509,17 @@
           }
         };
 
+        window.refreshStationLanguage = () => {
+          updateStationBoard(true);
+          renderTimelineList();
+        };
+
         window.addEventListener("DOMContentLoaded", async () => {
+          if (isAdmin) {
+            const hud = document.getElementById("radio-hud");
+            if (hud) hud.style.display = "flex";
+          }
+
           try {
             const res = await fetch("./data/schedule.json");
             scheduleData = await res.json();
