@@ -1,53 +1,53 @@
 {
-  "stationName": "VAMS AI Station (第0回試験放送)",
+  "stationName": "VAMS AI Station (冬季テスト放送)",
   "programs": [
     {
-      "id": "ep0-01",
-      "start": "20:00",
-      "end": "20:04",
-      "title": "桃源郷",
-      "artist": "表現する元実務家",
-      "region": "JP / Iwate",
-      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "id": "win-01",
+      "start": "21:30",
+      "end": "21:32",
+      "title": "抖抖肩",
+      "artist": "★",
+      "region": "TW",
+      "credits": "Artist: ★",
       "jacketUrl": "./images/track01.jpg",
       "audioUrl": "./audio/track01.mp3",
-      "url": "https://www.youtube.com/@vams-station"
+      "url": "https://streetvoice.com/lalahahaha/"
     },
     {
-      "id": "ep0-02",
-      "start": "20:04",
-      "end": "20:08",
-      "title": "警戒線",
-      "artist": "表現する元実務家",
-      "region": "JP / Iwate",
-      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "id": "win-02",
+      "start": "21:32",
+      "end": "21:35",
+      "title": "東京不太冷",
+      "artist": "sayhello",
+      "region": "TW",
+      "credits": "Artist: sayhello",
       "jacketUrl": "./images/track02.jpg",
       "audioUrl": "./audio/track02.mp3",
-      "url": "https://www.youtube.com/@vams-station"
+      "url": "https://streetvoice.com/sayhello/"
     },
     {
-      "id": "ep0-03",
-      "start": "20:08",
-      "end": "20:13",
-      "title": "snow castle",
+      "id": "win-03",
+      "start": "21:37",
+      "end": "21:41",
+      "title": "說不好「這」《想和你說話》",
       "artist": "表現する元実務家",
-      "region": "JP / Iwate",
-      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "region": "JP",
+      "credits": "Artist: 表現する元実務家",
       "jacketUrl": "./images/track03.jpg",
       "audioUrl": "./audio/track03.mp3",
-      "url": "https://www.youtube.com/@vams-station"
+      "url": "https://streetvoice.com/763yuki/"
     },
     {
-      "id": "ep0-04",
-      "start": "20:13",
-      "end": "20:18",
-      "title": "八月のnight sky",
-      "artist": "表現する元実務家",
-      "region": "JP / Iwate",
-      "credits": "Lyrics: 表現する元実務家 / Music: Suno AI",
+      "id": "win-04",
+      "start": "21:41",
+      "end": "21:47",
+      "title": "Should I Say Yes",
+      "artist": "邱奕陵",
+      "region": "TW",
+      "credits": "Artist: 邱奕陵",
       "jacketUrl": "./images/track04.jpg",
       "audioUrl": "./audio/track04.mp3",
-      "url": "https://www.youtube.com/@vams-station"
+      "url": "https://streetvoice.com/54chiu10/"
     }
   ]
 }

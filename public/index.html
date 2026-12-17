@@ -8,6 +8,9 @@
     <script src="/socket.io/socket.io.js"></script>
     <script src="https://unpkg.com/networked-aframe@^0.14.0/dist/networked-aframe.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="./js/winter-break.js"></script>
+    <script src="./js/opening-fireworks.js"></script>
+    <script src="./js/ending-photo.js"></script>
 
     <script>
       // ----------------------------------------------------------
@@ -2127,6 +2130,7 @@
         color="#15192b"
       ></a-box>
       <a-plane
+        id="studio-ceiling"
         position="0 12 0"
         rotation="90 0 0"
         width="28"
@@ -2233,6 +2237,9 @@
         intensity="0.8"
         distance="8"
       ></a-light>
+
+      <!-- ▼ WINTER BREAK 演出用コンテナ -->
+      <a-entity id="winter-break-root"></a-entity>
     </a-scene>
   </body>
 </html>
