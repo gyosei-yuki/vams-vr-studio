@@ -3,8 +3,8 @@
   "programs": [
     {
       "id": "win-01",
-      "start": "22:15",
-      "end": "22:17",
+      "start": "22:45",
+      "end": "22:47",
       "title": "抖抖肩",
       "artist": "★",
       "region": "TW",
@@ -15,8 +15,8 @@
     },
     {
       "id": "win-02",
-      "start": "22:17",
-      "end": "22:20",
+      "start": "22:47",
+      "end": "22:50",
       "title": "東京不太冷",
       "artist": "sayhello",
       "region": "TW",
@@ -27,8 +27,8 @@
     },
     {
       "id": "win-03",
-      "start": "22:20",
-      "end": "22:24",
+      "start": "22:50",
+      "end": "22:54",
       "title": "說不好「這」《想和你說話》",
       "artist": "表現する元実務家",
       "region": "JP",
@@ -39,8 +39,8 @@
     },
     {
       "id": "win-04",
-      "start": "22:24",
-      "end": "22:30",
+      "start": "22:54",
+      "end": "23:00",
       "title": "Should I Say Yes",
       "artist": "邱奕陵",
       "region": "TW",
