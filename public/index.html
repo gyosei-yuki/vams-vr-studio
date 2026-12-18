@@ -1084,9 +1084,11 @@
 
         const getCurrentSeconds = () => {
           if (simulatedTime) return toMinutes(simulatedTime) * 60;
-          const now = new Date();
+          const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
           return (
-            now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+            jst.getUTCHours() * 3600 +
+            jst.getUTCMinutes() * 60 +
+            jst.getUTCSeconds()
           );
         };
 
@@ -1457,10 +1459,10 @@
             jacketEl.setAttribute("color", "#242738");
           }
 
-          const now = new Date();
+          const jstNow = new Date(Date.now() + 9 * 60 * 60 * 1000);
           const timeLabel =
             simulatedTime ||
-            `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+            `${String(jstNow.getUTCHours()).padStart(2, "0")}:${String(jstNow.getUTCMinutes()).padStart(2, "0")}`;
 
           drawInfoCanvas(currentTrack, nextTrack, timeLabel);
           updateArtistLinkPanel(currentTrack);
@@ -1480,10 +1482,10 @@
             jstMin = m;
             jstSec = 0;
           } else {
-            const now = new Date();
-            jstHour = now.getHours();
-            jstMin = now.getMinutes();
-            jstSec = now.getSeconds();
+            const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+            jstHour = jst.getUTCHours();
+            jstMin = jst.getUTCMinutes();
+            jstSec = jst.getUTCSeconds();
           }
 
           // 台湾時間（TST）は東京（JST）から -1時間
