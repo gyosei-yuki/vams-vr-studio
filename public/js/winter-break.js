@@ -253,11 +253,12 @@
       setTimeout(() => {
         ceiling.setAttribute("animation__open", {
           property: "position",
+          from: "0 12 0",
           to: "0 12 -28",
           dur: 2800,
           easing: "easeInOutQuad",
         });
-      }, 20);
+      }, 50);
     }
 
     // 2. アリーナ床の銀世界雪原カーペット（y=0.015 に真っ白な雪床を敷く）

@@ -2235,29 +2235,147 @@
         ></a-entity>
       </a-entity>
 
-      <!-- 照明 -->
-      <a-light type="ambient" color="#99aadd" intensity="1.1"></a-light>
+      <!-- 照明（ガチ目スポットライト版・A-Frame 1.7.1対応） -->
+      <a-light type="ambient" color="#6677aa" intensity="0.45"></a-light>
       <a-light
         type="point"
         position="0 9 -4"
         color="#ffffff"
-        intensity="0.9"
+        intensity="10"
         distance="30"
+        decay="1"
       ></a-light>
       <a-light
         type="point"
         position="-5.5 1.5 6.5"
         color="#ff5500"
-        intensity="0.8"
+        intensity="2"
         distance="8"
       ></a-light>
       <a-light
         type="point"
         position="5.5 1.5 6.5"
         color="#ff5500"
-        intensity="0.8"
+        intensity="2"
         distance="8"
       ></a-light>
+
+      <!-- スポットライトの照射先（X字にクロスさせるターゲット） -->
+      <a-entity id="spot-target-right" position="5.5 0.8 -11"></a-entity>
+      <a-entity id="spot-target-left" position="-5.5 0.8 -11"></a-entity>
+
+      <!-- 左上 → 右下：マゼンタ -->
+      <a-entity
+        light="type: spot; target: #spot-target-right; color: #ff0088; intensity: 60; distance: 40; decay: 0; angle: 28; penumbra: 0.25; castShadow: true"
+        position="-11 10.5 -4"
+      ></a-entity>
+
+      <!-- 右上 → 左下：シアン -->
+      <a-entity
+        light="type: spot; target: #spot-target-left; color: #00e5ff; intensity: 60; distance: 40; decay: 0; angle: 28; penumbra: 0.25; castShadow: true"
+        position="11 10.5 -4"
+      ></a-entity>
+
+      <!-- ▼ 吊り下げ式ラインアレイスピーカー（左右） -->
+      <!-- 左側スピーカー（マゼンタ側・中央へ少し内向き） -->
+      <a-entity position="-10.2 8.2 -11.8" rotation="0 22 0">
+        <!-- 天井からの吊りワイヤー（2本） -->
+        <a-cylinder
+          position="-0.7 2.2 0"
+          radius="0.03"
+          height="4.4"
+          color="#33384a"
+        ></a-cylinder>
+        <a-cylinder
+          position="0.7 2.2 0"
+          radius="0.03"
+          height="4.4"
+          color="#33384a"
+        ></a-cylinder>
+        <!-- スピーカー本体（3段アレイ＋うっすらマゼンタの縁光） -->
+        <a-box
+          position="0 0.65 0"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="6 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.15 0.08"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="12 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.95 0.24"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="18 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.15 0.6"
+          width="1.9"
+          height="2.0"
+          depth="0.04"
+          rotation="12 0 0"
+          material="color: #ff2a85; emissive: #ff2a85; emissiveIntensity: 0.6; transparent: true; opacity: 0.35; shader: flat"
+        ></a-box>
+      </a-entity>
+
+      <!-- 右側スピーカー（シアン側・中央へ少し内向き） -->
+      <a-entity position="10.2 8.2 -11.8" rotation="0 -22 0">
+        <!-- 天井からの吊りワイヤー（2本） -->
+        <a-cylinder
+          position="-0.7 2.2 0"
+          radius="0.03"
+          height="4.4"
+          color="#33384a"
+        ></a-cylinder>
+        <a-cylinder
+          position="0.7 2.2 0"
+          radius="0.03"
+          height="4.4"
+          color="#33384a"
+        ></a-cylinder>
+        <!-- スピーカー本体（3段アレイ＋うっすらシアンの縁光） -->
+        <a-box
+          position="0 0.65 0"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="6 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.15 0.08"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="12 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.95 0.24"
+          width="2.2"
+          height="0.7"
+          depth="1.0"
+          color="#1a1d28"
+          rotation="18 0 0"
+        ></a-box>
+        <a-box
+          position="0 -0.15 0.6"
+          width="1.9"
+          height="2.0"
+          depth="0.04"
+          rotation="12 0 0"
+          material="color: #00e5ff; emissive: #00e5ff; emissiveIntensity: 0.6; transparent: true; opacity: 0.35; shader: flat"
+        ></a-box>
+      </a-entity>
 
       <!-- ▼ WINTER BREAK 演出用コンテナ -->
       <a-entity id="winter-break-root"></a-entity>
